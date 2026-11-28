@@ -1,7 +1,7 @@
 name: Publish Watchdog
 
 on:
-  # More frequent lightweight checks reduce recovery latency if a publisher cron is missed.
+  # Lightweight schedule check; recover faster if a publisher slot is missed.
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
@@ -26,20 +26,20 @@ jobs:
           PUBLISH_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
         run: |
           set -euo pipefail
-
           now=$(date -u +%s)
-          # Only scheduled publisher runs count toward automated cadence.
-          # Manual runs must never hide a missed scheduled slot.
+
+          # Query recent publisher runs. Only scheduled successes count for cadence;
+          # manual uploads must not mask a missed scheduled slot.
           runs_json=$(gh run list \
             --repo "$REPOSITORY" \
             --workflow publish_video.yml \
             --limit 100 \
-            --json event,createdAt,startedAt,status,conclusion)
+            --json event,createdAt,status,conclusion)
 
-          latest_scheduled_success=$(printf '%s' "$runs_json" | jq -r '[.[] | select(.event == "schedule" and .conclusion == "success") | .startedAt // .createdAt] | sort | last // ""')
+          latest_scheduled_success=$(printf '%s' "$runs_json" | jq -r '[.[] | select(.event == "schedule" and .conclusion == "success") | .createdAt] | sort | .[-1] // ""')
           if [ -n "$latest_scheduled_success" ]; then
-            latest_scheduled_epoch=$(date -u -d "$latest_scheduled_success" +%s)
-            age=$((now - latest_scheduled_epoch))
+            latest_epoch=$(date -u -d "$latest_scheduled_success" +%s)
+            age=$((now - latest_epoch))
             echo "Latest scheduled successful publish: $latest_scheduled_success (${age}s ago)"
           else
             age=999999999
@@ -52,19 +52,18 @@ jobs:
           failed_publish="false"
           if [ "$EVENT_NAME" = "workflow_run" ] && [ "$PUBLISH_CONCLUSION" = "failure" ]; then
             failed_publish="true"
-            echo "The publisher just failed; recovery is required."
+            echo "Publisher failed; recovery is required."
           fi
 
           if [ "$active_runs" -gt 0 ]; then
-            echo "A publisher run is already queued or running; no dispatch needed."
+            echo "Publisher already queued or running; no duplicate dispatch."
             exit 0
           fi
 
-          # Publishers run every 3 hours. Recover after 2h30 without a scheduled
-          # successful run, leaving a 30-minute buffer before the next slot.
-          # Manual successes are intentionally excluded from this freshness test.
+          # Schedule interval is 3 hours. Recover at 2h30 since the last scheduled
+          # success, allowing a 30-minute buffer and excluding manual successes.
           if [ "$failed_publish" = "true" ] || [ "$age" -ge 9000 ]; then
-            echo "Scheduled publisher is overdue (${age}s); dispatching recovery."
+            echo "Publisher overdue (${age}s); dispatching recovery."
             gh workflow run publish_video.yml \
               --repo "$REPOSITORY" \
               --ref main \
