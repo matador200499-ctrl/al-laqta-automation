@@ -13,6 +13,7 @@ import urllib.error
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 
 EXPECTED_CHANNEL_ID = "UCMHts8M6OJ4HMELznRj47YQ"
@@ -34,10 +35,24 @@ def wait_for_processing(youtube, video_id, timeout_seconds=900, poll_seconds=30)
     """Poll YouTube processing status; fail closed on errors or timeout."""
     deadline = time.time() + timeout_seconds
     while time.time() < deadline:
-        response = youtube.videos().list(
-            part="status,processingDetails,snippet",
-            id=video_id,
-        ).execute()
+        try:
+            response = youtube.videos().list(
+                part="status,processingDetails,snippet",
+                id=video_id,
+            ).execute()
+        except HttpError as exc:
+            # The refresh token used for uploads may intentionally have only
+            # youtube.upload scope. The upload already returned a video ID;
+            # in that case videos.list cannot be used, so let the public
+            # oEmbed check below verify that the video is actually visible.
+            details = str(exc)
+            if getattr(exc.resp, "status", None) == 403 and "insufficient" in details.lower():
+                print("YouTube processing API requires a read scope; falling back to public oEmbed verification.")
+                return {
+                    "status": {"uploadStatus": "uploaded"},
+                    "processingDetails": {"processingStatus": "scope_unavailable"},
+                }
+            raise
         items = response.get("items", [])
         if not items:
             raise RuntimeError("YouTube API cannot find uploaded video ID.")
