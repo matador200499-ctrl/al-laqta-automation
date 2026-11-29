@@ -1,16 +1,21 @@
 """
 upload_youtube.py
-يرفع نسخة فيديو واحدة على يوتيوب باستخدام YouTube Data API v3.
-يدعم تحديد ملف الفيديو وملف نتيجة مستقل لكل نسخة عبر متغيرات البيئة.
+Uploads a video and only exits successfully after processing completes and a public
+YouTube oEmbed endpoint confirms the video is publicly resolvable.
 """
 
 import os
 import sys
 import json
+import time
+import urllib.request
+import urllib.error
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
+
+EXPECTED_CHANNEL_ID = "UCMHts8M6OJ4HMELznRj47YQ"
 
 
 def get_authenticated_service():
@@ -25,19 +30,69 @@ def get_authenticated_service():
     return build("youtube", "v3", credentials=creds)
 
 
+def wait_for_processing(youtube, video_id, timeout_seconds=900, poll_seconds=30):
+    """Poll YouTube processing status; fail closed on errors or timeout."""
+    deadline = time.time() + timeout_seconds
+    while time.time() < deadline:
+        response = youtube.videos().list(
+            part="status,processingDetails,snippet",
+            id=video_id,
+        ).execute()
+        items = response.get("items", [])
+        if not items:
+            raise RuntimeError("YouTube API cannot find uploaded video ID.")
+        item = items[0]
+        status = item.get("status", {})
+        processing = item.get("processingDetails", {}).get("processingStatus", "processing")
+        upload_status = status.get("uploadStatus", "unknown")
+        print(f"YouTube processing: {processing}; upload status: {upload_status}")
+
+        if upload_status == "rejected":
+            reason = status.get("rejectionReason", "unspecified")
+            raise RuntimeError(f"YouTube rejected upload: {reason}")
+        if processing == "failed":
+            raise RuntimeError("YouTube video processing failed.")
+        if processing == "succeeded" and upload_status == "processed":
+            return item
+        time.sleep(poll_seconds)
+    raise TimeoutError(f"YouTube processing did not finish within {timeout_seconds}s.")
+
+
+def verify_public_oembed(video_id, timeout_seconds=180, poll_seconds=15):
+    """Public, unauthenticated oEmbed check; proves the video is resolvable publicly."""
+    url = f"https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v={video_id}&format=json"
+    deadline = time.time() + timeout_seconds
+    last_error = None
+    while time.time() < deadline:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=20) as response:
+                if response.status == 200:
+                    payload = json.loads(response.read().decode("utf-8"))
+                    if payload.get("title"):
+                        print(f"Public oEmbed verification succeeded: {payload.get('title')}")
+                        return payload
+            last_error = "oEmbed response did not include title"
+        except Exception as exc:
+            last_error = str(exc)
+            print(f"Public oEmbed check not ready: {last_error}")
+        time.sleep(poll_seconds)
+    raise RuntimeError(f"Public verification failed; video is not confirmed public. Last error: {last_error}")
+
+
 def main():
     video_path = os.environ.get("VIDEO_PATH")
     privacy_status = os.environ.get("PRIVACY_STATUS", "public")
 
     if not video_path or not os.path.exists(video_path):
-        print(f"خطأ: ملف الفيديو غير موجود: {video_path}", file=sys.stderr)
-        sys.exit(1)
+        raise SystemExit(f"Video file missing: {video_path}")
+    if privacy_status != "public":
+        raise SystemExit(f"Refusing to mark upload as publication: privacy={privacy_status}")
 
     with open("content.json", "r", encoding="utf-8") as f:
         content = json.load(f)
 
     youtube = get_authenticated_service()
-
     base_title = str(content.get("title", "فيديو جديد - اللقطة")).strip()
     suffix = os.environ.get("YOUTUBE_TITLE_SUFFIX", "")
     if os.environ.get("CAPTION_REPAIR_RUN") == "1":
@@ -59,59 +114,52 @@ def main():
     }
 
     media = MediaFileUpload(video_path, chunksize=-1, resumable=True, mimetype="video/*")
-    request = youtube.videos().insert(
-        part="snippet,status",
-        body=body,
-        media_body=media,
-    )
-
-    print(f"جاري رفع الملف: {video_path}")
+    request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
+    print(f"Uploading: {video_path}")
     response = None
     while response is None:
         status, response = request.next_chunk()
         if status:
-            print(f"تقدّم الرفع: {int(status.progress() * 100)}%")
+            print(f"Upload progress: {int(status.progress() * 100)}%")
 
     video_id = response.get("id")
+    if not video_id:
+        raise RuntimeError("Upload API response did not include a video ID.")
     response_snippet = response.get("snippet", {})
     response_status = response.get("status", {})
+    channel_id = response_snippet.get("channelId", "")
+    channel_title = response_snippet.get("channelTitle", "")
+    actual_privacy = response_status.get("privacyStatus", "")
+    upload_status = response_status.get("uploadStatus", "")
+    if channel_id != EXPECTED_CHANNEL_ID:
+        raise RuntimeError(f"Wrong destination channel: {channel_id!r}; expected {EXPECTED_CHANNEL_ID}")
+    if actual_privacy != "public":
+        raise RuntimeError(f"YouTube did not confirm public privacy: {actual_privacy!r}")
 
-    channel_id = response_snippet.get("channelId", "غير متاح")
-    channel_title = response_snippet.get("channelTitle", "غير متاح")
-    actual_privacy = response_status.get("privacyStatus", "غير متاح")
-    upload_status = response_status.get("uploadStatus", "غير متاح")
-    rejection_reason = response_status.get("rejectionReason")
-    failure_reason = response_status.get("failureReason")
+    print(f"Upload API returned video ID: {video_id}. Waiting for processing...")
+    processed_item = wait_for_processing(youtube, video_id)
+    public_item = verify_public_oembed(video_id)
 
-    print(f"تم الرفع بنجاح! رابط الفيديو: https://youtu.be/{video_id}")
-    print(f"قناة الرفع الفعلية: {channel_title}")
-    print(f"Channel ID: {channel_id}")
-    print(f"حالة الرفع: {upload_status}")
-    print(f"الخصوصية الفعلية: {actual_privacy}")
-    if rejection_reason:
-        print(f"سبب الرفض: {rejection_reason}")
-    if failure_reason:
-        print(f"سبب الفشل: {failure_reason}")
-
+    # Only save a success result after both processing and public oEmbed checks pass.
     result_path = os.environ.get("UPLOAD_RESULT_PATH", "upload_result.json")
+    result = {
+        "video_id": video_id,
+        "url": f"https://youtu.be/{video_id}",
+        "channel_id": channel_id,
+        "channel_title": channel_title,
+        "privacy_status": actual_privacy,
+        "upload_status": processed_item.get("status", {}).get("uploadStatus"),
+        "processing_status": processed_item.get("processingDetails", {}).get("processingStatus"),
+        "public_verified": True,
+        "public_title": public_item.get("title"),
+        "video_path": video_path,
+        "title": video_title,
+    }
     with open(result_path, "w", encoding="utf-8") as f:
-        json.dump(
-            {
-                "video_id": video_id,
-                "url": f"https://youtu.be/{video_id}",
-                "channel_id": channel_id,
-                "channel_title": channel_title,
-                "privacy_status": actual_privacy,
-                "upload_status": upload_status,
-                "rejection_reason": rejection_reason,
-                "failure_reason": failure_reason,
-                "video_path": video_path,
-                "title": video_title,
-            },
-            f,
-            ensure_ascii=False,
-            indent=2,
-        )
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    print(f"PUBLIC VERIFICATION PASSED: https://youtu.be/{video_id}")
+    print(f"Channel: {channel_title} ({channel_id})")
+    print(f"Title: {video_title}")
 
 
 if __name__ == "__main__":
