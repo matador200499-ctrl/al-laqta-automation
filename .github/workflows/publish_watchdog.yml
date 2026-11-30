@@ -1,7 +1,7 @@
 name: Publish Watchdog
 
 on:
-  # Lightweight schedule check; recover faster if a publisher slot is missed.
+  # Health check only. The publisher owns the three daily schedule slots.
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
@@ -14,60 +14,82 @@ permissions:
   contents: read
 
 jobs:
-  check-publish-freshness:
+  check-publish-slots:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Dispatch overdue publish if needed
+      - name: Check the three daily slots and recover one missed slot
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           PUBLISH_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          FAILED_TITLE: ${{ github.event.workflow_run.display_title }}
         run: |
           set -euo pipefail
-          now=$(date -u +%s)
 
-          # Query recent publisher runs. Only scheduled successes count for cadence;
-          # manual uploads must not mask a missed scheduled slot.
           runs_json=$(gh run list \
             --repo "$REPOSITORY" \
             --workflow publish_video.yml \
             --limit 100 \
-            --json event,createdAt,status,conclusion)
-
-          latest_scheduled_success=$(printf '%s' "$runs_json" | jq -r '[.[] | select(.event == "schedule" and .conclusion == "success") | .createdAt] | sort | .[-1] // ""')
-          if [ -n "$latest_scheduled_success" ]; then
-            latest_epoch=$(date -u -d "$latest_scheduled_success" +%s)
-            age=$((now - latest_epoch))
-            echo "Latest scheduled successful publish: $latest_scheduled_success (${age}s ago)"
-          else
-            age=999999999
-            echo "No scheduled successful publish found."
-          fi
+            --json displayTitle,createdAt,status,conclusion,event)
 
           active_runs=$(printf '%s' "$runs_json" | jq '[.[] | select(.status == "queued" or .status == "in_progress")] | length')
           echo "Active publisher runs: $active_runs"
-
-          failed_publish="false"
-          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$PUBLISH_CONCLUSION" = "failure" ]; then
-            failed_publish="true"
-            echo "Publisher failed; recovery is required."
-          fi
-
           if [ "$active_runs" -gt 0 ]; then
             echo "Publisher already queued or running; no duplicate dispatch."
             exit 0
           fi
 
-          # Schedule interval is 3 hours. Recover at 2h30 since the last scheduled
-          # success, allowing a 30-minute buffer and excluding manual successes.
-          if [ "$failed_publish" = "true" ] || [ "$age" -ge 9000 ]; then
-            echo "Publisher overdue (${age}s); dispatching recovery."
-            gh workflow run publish_video.yml \
-              --repo "$REPOSITORY" \
-              --ref main \
-              -f dry_run=false
-          else
-            echo "Scheduled publisher is fresh; no action needed."
+          mode=""
+          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$PUBLISH_CONCLUSION" = "failure" ]; then
+            case "$FAILED_TITLE" in
+              *info_full*) mode="info_full" ;;
+              *short*) mode="short" ;;
+              *main*) mode="main" ;;
+            esac
+            if [ -n "$mode" ]; then
+              echo "Publisher failure detected for mode: $mode"
+            fi
           fi
+
+          now=$(date -u +%s)
+          today=$(date -u +%Y-%m-%d)
+          grace_seconds=2700
+
+          # If this is a normal health tick, inspect only today's latest due
+          # slot. This never replays a backlog of old missed appointments.
+          if [ -z "$mode" ]; then
+            for slot in "08:30 info_full" "14:30 short" "19:30 main"; do
+              slot_time=${slot%% *}
+              slot_mode=${slot##* }
+              slot_epoch=$(date -u -d "$today $slot_time:00" +%s)
+              if [ "$now" -ge $((slot_epoch + grace_seconds)) ]; then
+                mode="$slot_mode"
+                mode_epoch="$slot_epoch"
+              fi
+            done
+            if [ -z "$mode" ]; then
+              echo "No publishing slot is due yet today."
+              exit 0
+            fi
+
+            success_count=$(printf '%s' "$runs_json" | jq --arg mode "$mode" --argjson since "$mode_epoch" '[.[] | select(.conclusion == "success" and (.createdAt | fromdateiso8601) >= $since and ((.displayTitle // "") | test($mode; "i")))] | length')
+            echo "Today's due slot: $mode; successful matching runs: $success_count"
+            if [ "$success_count" -gt 0 ]; then
+              echo "The due slot already has a successful publish."
+              exit 0
+            fi
+          fi
+
+          if [ -z "$mode" ]; then
+            echo "No recoverable publisher mode identified."
+            exit 0
+          fi
+
+          echo "Dispatching exactly one publisher mode: $mode"
+          gh workflow run publish_video.yml \
+            --repo "$REPOSITORY" \
+            --ref main \
+            -f publish_mode="$mode" \
+            -f dry_run=false

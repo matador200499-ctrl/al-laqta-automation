@@ -1,12 +1,24 @@
 name: Publish Video (Automated)
 
+run-name: "Publish ${{ inputs.publish_mode || (github.event.schedule == '30 8 * * *' && 'info_full') || (github.event.schedule == '30 14 * * *' && 'short') || 'main' }}"
+
 on:
   schedule:
-    # 8 videos every day — one every 3 hours.
-    # UTC: 00:17, 03:17, 06:17, 09:17, 12:17, 15:17, 18:17, 21:17 (staggered away from the top of the hour)
-    - cron: "17 0,3,6,9,12,15,18,21 * * *"
+    # Egypt fixed UTC+02:00: 10:30 info full, 16:30 Short, 21:30 main full.
+    - cron: "30 8 * * *"
+    - cron: "30 14 * * *"
+    - cron: "30 19 * * *"
   workflow_dispatch:
     inputs:
+      publish_mode:
+        description: "نوع النشر اليدوي"
+        required: true
+        type: choice
+        options:
+          - info_full
+          - short
+          - main
+        default: main
       manual_topic:
         description: "موضوع فيديو يدوي (اتركه فارغًا لاستخدام قائمة المواضيع)"
         required: false
@@ -29,6 +41,8 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      PUBLISH_MODE: ${{ inputs.publish_mode || (github.event.schedule == '30 8 * * *' && 'info_full') || (github.event.schedule == '30 14 * * *' && 'short') || 'main' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,6 +61,16 @@ jobs:
 
       - name: Check Python syntax
         run: python -m compileall -q scripts pick_topic.py
+
+      - name: Confirm publishing slot
+        run: |
+          set -euo pipefail
+          case "$PUBLISH_MODE" in
+            info_full) echo "Publishing mode: informational full video (10:30 Egypt / 08:30 UTC)" ;;
+            short) echo "Publishing mode: YouTube Short only (16:30 Egypt / 14:30 UTC)" ;;
+            main) echo "Publishing mode: main full video (21:30 Egypt / 19:30 UTC)" ;;
+            *) echo "Invalid publishing mode: $PUBLISH_MODE" >&2; exit 1 ;;
+          esac
 
       - name: Prepare a manually supplied topic
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.manual_topic != '' }}
@@ -197,25 +221,26 @@ jobs:
         run: echo "Dry run complete. Vertical Shorts and horizontal 16:9 versions, metadata and Arabic subtitles are saved in the workflow artifact; no YouTube upload was attempted."
 
       - name: Upload regular 16:9 video
-        if: ${{ inputs.dry_run != true }}
+        if: ${{ inputs.dry_run != true && env.PUBLISH_MODE != 'short' }}
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           VIDEO_PATH: landscape_video.mp4
-          YOUTUBE_TITLE_SUFFIX: " | فيديو كامل"
+          YOUTUBE_TITLE_SUFFIX: ${{ (inputs.publish_mode == 'info_full' || github.event.schedule == '30 8 * * *') && ' | فيديو معلوماتي كامل' || ' | فيديو رئيسي' }}
           UPLOAD_RESULT_PATH: upload_result_regular.json
           PRIVACY_STATUS: public
           CAPTION_REPAIR_RUN: ${{ github.event_name == 'push' && '1' || '0' }}
         run: python scripts/upload_youtube.py
 
       - name: Upload vertical YouTube Short
-        if: ${{ inputs.dry_run != true }}
+        if: ${{ inputs.dry_run != true && env.PUBLISH_MODE == 'short' }}
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           VIDEO_PATH: final_video.mp4
+          YOUTUBE_TITLE_SUFFIX: " | Short"
           UPLOAD_RESULT_PATH: upload_result_shorts.json
           PRIVACY_STATUS: public
           CAPTION_REPAIR_RUN: ${{ github.event_name == 'push' && '1' || '0' }}
