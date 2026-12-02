@@ -1,6 +1,6 @@
 name: Publish Video (Automated)
 
-run-name: "Publish ${{ inputs.publish_mode || (github.event.schedule == '30 8 * * *' && 'info_full') || (github.event.schedule == '30 14 * * *' && 'short') || 'main' }}"
+run-name: "Publish ${{ inputs.publish_mode || (github.event.schedule == '30 8 * * *' && 'info_full') || (github.event.schedule == '30 14 * * *' && 'short') || (github.event.schedule == '30 19 * * *' && 'main') || 'invalid_schedule' }}"
 
 on:
   schedule:
@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      PUBLISH_MODE: ${{ inputs.publish_mode || (github.event.schedule == '30 8 * * *' && 'info_full') || (github.event.schedule == '30 14 * * *' && 'short') || 'main' }}
+      PUBLISH_MODE: ${{ inputs.publish_mode || (github.event.schedule == '30 8 * * *' && 'info_full') || (github.event.schedule == '30 14 * * *' && 'short') || (github.event.schedule == '30 19 * * *' && 'main') || 'invalid_schedule' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,11 +65,15 @@ jobs:
       - name: Confirm publishing slot
         run: |
           set -euo pipefail
+          echo "GitHub event: ${{ github.event_name }}"
+          echo "Actual cron expression: ${{ github.event.schedule }}"
+          echo "UTC start: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          echo "Cairo start (UTC+02:00): $(date -u -d "+2 hours" +%Y-%m-%dT%H:%M:%S)"
           case "$PUBLISH_MODE" in
             info_full) echo "Publishing mode: informational full video (10:30 Egypt / 08:30 UTC)" ;;
             short) echo "Publishing mode: YouTube Short only (16:30 Egypt / 14:30 UTC)" ;;
             main) echo "Publishing mode: main full video (21:30 Egypt / 19:30 UTC)" ;;
-            *) echo "Invalid publishing mode: $PUBLISH_MODE" >&2; exit 1 ;;
+            *) echo "Invalid publishing mode or unrecognized cron expression: $PUBLISH_MODE (cron=${{ github.event.schedule }})" >&2; exit 1 ;;
           esac
 
       - name: Prepare a manually supplied topic
