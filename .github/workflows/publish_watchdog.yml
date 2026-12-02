@@ -26,6 +26,7 @@ jobs:
           SCHEDULE_EXPR: ${{ github.event.schedule }}
           PUBLISH_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           FAILED_TITLE: ${{ github.event.workflow_run.display_title }}
+          FAILED_EVENT: ${{ github.event.workflow_run.event }}
         run: |
           set -euo pipefail
 
@@ -49,14 +50,14 @@ jobs:
 
           # If a publisher has just failed, recover that exact content type first.
           mode=""
-          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$PUBLISH_CONCLUSION" = "failure" ]; then
+          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$PUBLISH_CONCLUSION" = "failure" ] && [ "$FAILED_EVENT" = "schedule" ]; then
             case "$FAILED_TITLE" in
               *info_full*) mode="info_full" ;;
               *short*) mode="short" ;;
               *main*) mode="main" ;;
             esac
             if [ -n "$mode" ]; then
-              echo "Publisher failure detected; recovery candidate: $mode"
+              echo "Scheduled publisher failure detected; one recovery attempt will be dispatched: $mode"
             fi
           fi
 
