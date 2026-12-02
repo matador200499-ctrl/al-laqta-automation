@@ -10,6 +10,7 @@ import json
 import time
 import urllib.request
 import urllib.error
+import xml.etree.ElementTree as ET
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -95,6 +96,35 @@ def verify_public_oembed(video_id, timeout_seconds=180, poll_seconds=15):
     raise RuntimeError(f"Public verification failed; video is not confirmed public. Last error: {last_error}")
 
 
+def verify_channel_rss(video_id, timeout_seconds=900, poll_seconds=30):
+    """Confirm that this exact video appears in the expected channel's public RSS feed."""
+    feed_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={EXPECTED_CHANNEL_ID}"
+    deadline = time.time() + timeout_seconds
+    last_error = "video not present in channel feed yet"
+    namespaces = {"atom": "http://www.w3.org/2005/Atom", "yt": "http://www.youtube.com/xml/schemas/2015"}
+    while time.time() < deadline:
+        try:
+            req = urllib.request.Request(feed_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=20) as response:
+                root = ET.fromstring(response.read())
+            channel_id = root.findtext("yt:channelId", default="", namespaces=namespaces)
+            if channel_id != EXPECTED_CHANNEL_ID:
+                raise RuntimeError(f"Unexpected YouTube RSS channel ID: {channel_id!r}")
+            for entry in root.findall("atom:entry", namespaces):
+                entry_id = entry.findtext("yt:videoId", default="", namespaces=namespaces)
+                if entry_id == video_id:
+                    title = entry.findtext("atom:title", default="", namespaces=namespaces)
+                    published = entry.findtext("atom:published", default="", namespaces=namespaces)
+                    print(f"CHANNEL RSS VERIFICATION PASSED: {video_id} | {published} | {title}")
+                    return {"title": title, "published": published, "channel_id": channel_id}
+            last_error = "video is not listed in the expected channel RSS feed yet"
+        except Exception as exc:
+            last_error = str(exc)
+            print(f"Channel RSS verification pending: {last_error}")
+        time.sleep(poll_seconds)
+    raise RuntimeError(f"Channel publication is not confirmed by RSS; refusing success. Last result: {last_error}")
+
+
 def main():
     video_path = os.environ.get("VIDEO_PATH")
     privacy_status = os.environ.get("PRIVACY_STATUS", "public")
@@ -154,8 +184,9 @@ def main():
     print(f"Upload API returned video ID: {video_id}. Waiting for processing...")
     processed_item = wait_for_processing(youtube, video_id)
     public_item = verify_public_oembed(video_id)
+    channel_item = verify_channel_rss(video_id)
 
-    # Only save a success result after both processing and public oEmbed checks pass.
+    # A successful upload is not publication: require the exact video in the expected channel RSS feed.
     result_path = os.environ.get("UPLOAD_RESULT_PATH", "upload_result.json")
     result = {
         "video_id": video_id,
@@ -167,12 +198,15 @@ def main():
         "processing_status": processed_item.get("processingDetails", {}).get("processingStatus"),
         "public_verified": True,
         "public_title": public_item.get("title"),
+        "channel_feed_verified": True,
+        "channel_feed_title": channel_item.get("title"),
+        "published_at": channel_item.get("published"),
         "video_path": video_path,
         "title": video_title,
     }
     with open(result_path, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
-    print(f"PUBLIC VERIFICATION PASSED: https://youtu.be/{video_id}")
+    print(f"CHANNEL PUBLICATION VERIFIED: https://youtu.be/{video_id}")
     print(f"Channel: {channel_title} ({channel_id})")
     print(f"Title: {video_title}")
 
