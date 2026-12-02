@@ -18,6 +18,9 @@ from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 
 EXPECTED_CHANNEL_ID = "UCMHts8M6OJ4HMELznRj47YQ"
+# YouTube's public Atom/RSS feed omits the leading "UC" from channel IDs,
+# while the Data API upload response keeps the full ID.
+EXPECTED_RSS_CHANNEL_IDS = {EXPECTED_CHANNEL_ID, EXPECTED_CHANNEL_ID[2:]}
 
 
 def get_authenticated_service():
@@ -108,7 +111,7 @@ def verify_channel_rss(video_id, timeout_seconds=900, poll_seconds=30):
             with urllib.request.urlopen(req, timeout=20) as response:
                 root = ET.fromstring(response.read())
             channel_id = root.findtext("yt:channelId", default="", namespaces=namespaces)
-            if channel_id != EXPECTED_CHANNEL_ID:
+            if channel_id not in EXPECTED_RSS_CHANNEL_IDS:
                 raise RuntimeError(f"Unexpected YouTube RSS channel ID: {channel_id!r}")
             for entry in root.findall("atom:entry", namespaces):
                 entry_id = entry.findtext("yt:videoId", default="", namespaces=namespaces)
