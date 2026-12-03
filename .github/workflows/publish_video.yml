@@ -90,6 +90,29 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: python pick_topic.py
 
+      - name: Persist topic reservation before video production
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.manual_topic == '' }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add topics.txt used_topics.txt
+          if git diff --cached --quiet; then
+            echo "No topic queue changes to reserve."
+            exit 0
+          fi
+          git commit -m "Reserve selected topic before video production"
+          for attempt in 1 2 3; do
+            if git pull --rebase origin main && git push origin main; then
+              echo "Topic reservation saved before production/upload."
+              exit 0
+            fi
+            echo "Reservation push attempt $attempt failed; retrying in 15 seconds..."
+            sleep 15
+          done
+          echo "Could not persist topic reservation; refusing to spend resources or upload."
+          exit 1
+
       - name: Generate script
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -250,23 +273,6 @@ jobs:
           CAPTION_REPAIR_RUN: ${{ github.event_name == 'push' && '1' || '0' }}
         run: python scripts/upload_youtube.py
 
-      - name: Save topic rotation
-        if: ${{ inputs.dry_run != true }}
-        run: |
-          set -e
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add topics.txt used_topics.txt
-          if ! git diff --cached --quiet; then
-            git commit -m "Publish regular video and Short; rotate topic"
-            for attempt in 1 2 3; do
-              if git pull --rebase origin main && git push origin main; then
-                echo "Topic rotation saved successfully"
-                exit 0
-              fi
-              echo "Push attempt $attempt failed; retrying in 15 seconds..."
-              sleep 15
-            done
-            echo "Failed to save topic rotation after 3 attempts"
-            exit 1
-          fi
+      - name: Confirm topic reservation
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.manual_topic == '' }}
+        run: echo "The selected topic was already removed from the queue and committed before video production."
