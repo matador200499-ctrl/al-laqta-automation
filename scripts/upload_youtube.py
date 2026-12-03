@@ -99,7 +99,7 @@ def verify_public_oembed(video_id, timeout_seconds=180, poll_seconds=15):
     raise RuntimeError(f"Public verification failed; video is not confirmed public. Last error: {last_error}")
 
 
-def verify_channel_rss(video_id, timeout_seconds=900, poll_seconds=30):
+def verify_channel_rss(video_id, timeout_seconds=2700, poll_seconds=30):
     """Confirm that this exact video appears in the expected channel's public RSS feed."""
     feed_url = f"https://www.youtube.com/feeds/videos.xml?channel_id={EXPECTED_CHANNEL_ID}"
     deadline = time.time() + timeout_seconds
