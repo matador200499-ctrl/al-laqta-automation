@@ -90,6 +90,7 @@ jobs:
                   ((.createdAt | fromdateiso8601) >= $since) and
                   ((.createdAt | fromdateiso8601) < $until) and
                   ((.displayTitle // "") | test($mode; "i"))
+                  and (.event == "schedule" or ((.displayTitle // "") | test("^Recovery"; "i")) )
                 )]')
 
               attempt_count=$(printf '%s' "$matching_runs" | jq 'length')
@@ -130,4 +131,5 @@ jobs:
             --repo "$REPOSITORY" \
             --ref main \
             -f publish_mode="$mode" \
-            -f dry_run=false
+            -f dry_run=false \\
+            -f recovery=true
