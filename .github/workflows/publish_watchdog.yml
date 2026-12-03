@@ -1,7 +1,7 @@
 name: Publish Watchdog
 
 on:
-  # GitHub Actions schedules are UTC. This watchdog checks every ten minutes.
+  # GitHub Actions schedules are UTC. Check every ten minutes.
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Check daily slots and recover the oldest missed slot
+      - name: Check slots across midnight and recover with cooldown
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
@@ -33,7 +33,7 @@ jobs:
           echo "Watchdog event: $EVENT_NAME"
           echo "Schedule expression: ${SCHEDULE_EXPR:-not-scheduled}"
           echo "UTC now: $(date -u +'%Y-%m-%dT%H:%M:%SZ')"
-          echo "Cairo now (fixed UTC+02 in winter): $(date -u -d '+2 hours' +'%Y-%m-%dT%H:%M:%S')"
+          echo "Cairo now (UTC+02:00): $(date -u -d '+2 hours' +'%Y-%m-%dT%H:%M:%S')"
 
           runs_json=$(gh run list \
             --repo "$REPOSITORY" \
@@ -48,64 +48,84 @@ jobs:
             exit 0
           fi
 
-          # If a publisher has just failed, recover that exact content type first.
-          mode=""
-          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$PUBLISH_CONCLUSION" = "failure" ] && [ "$FAILED_EVENT" = "schedule" ]; then
-            case "$FAILED_TITLE" in
-              *info_full*) mode="info_full" ;;
-              *short*) mode="short" ;;
-              *main*) mode="main" ;;
-            esac
-            if [ -n "$mode" ]; then
-              echo "Scheduled publisher failure detected; one recovery attempt will be dispatched: $mode"
-            fi
+          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$PUBLISH_CONCLUSION" = "failure" ]; then
+            echo "Publisher failed (title=$FAILED_TITLE, event=$FAILED_EVENT). Recovery is deferred to the scheduled scan and cooldown."
           fi
 
           now=$(date -u +%s)
           today=$(date -u +%Y-%m-%d)
+          yesterday=$(date -u -d 'yesterday' +%Y-%m-%d)
           grace_seconds=2700
+          cooldown_seconds=3600
+          max_attempts_per_slot=2
 
-          # Slots are UTC; in Cairo during winter they are UTC+02:00.
-          # Only consider a slot after its 45-minute grace period. A successful
-          # matching run must have started on/after that slot, never before it.
-          if [ -z "$mode" ]; then
+          latest_publisher_epoch=$(printf '%s' "$runs_json" | jq '[.[].createdAt | fromdateiso8601] | if length > 0 then max else 0 end')
+          if [ "$latest_publisher_epoch" -gt 0 ]; then
+            age_seconds=$((now - latest_publisher_epoch))
+            if [ "$age_seconds" -lt "$cooldown_seconds" ]; then
+              remaining=$((cooldown_seconds - age_seconds))
+              echo "Global publish cooldown active; wait another $remaining seconds before recovery."
+              exit 0
+            fi
+          fi
+
+          # Search yesterday and today in chronological order. A slot's
+          # matching window ends immediately before the same slot tomorrow,
+          # so tomorrow's run cannot hide yesterday's missed slot.
+          for day in "$yesterday" "$today"; do
             for slot in "08:30 info_full" "14:30 short" "19:30 main"; do
               slot_time=${slot%% *}
               slot_mode=${slot##* }
-              slot_epoch=$(date -u -d "$today $slot_time:00" +%s)
+              slot_epoch=$(date -u -d "$day $slot_time:00" +%s)
+              slot_end_epoch=$((slot_epoch + 86400))
               due_epoch=$((slot_epoch + grace_seconds))
 
               if [ "$now" -lt "$due_epoch" ]; then
-                echo "Slot $slot_mode is not overdue yet (grace ends at $(date -u -d "@$due_epoch" +'%Y-%m-%dT%H:%M:%SZ'))."
+                echo "Slot $day $slot_mode is not overdue; grace ends at $(date -u -d "@$due_epoch" +'%Y-%m-%dT%H:%M:%SZ')."
                 continue
               fi
 
-              matching_runs=$(printf '%s' "$runs_json" | jq --arg mode "$slot_mode" --argjson since "$slot_epoch" '
+              matching_runs=$(printf '%s' "$runs_json" | jq --arg mode "$slot_mode" --argjson since "$slot_epoch" --argjson until "$slot_end_epoch" '
                 [.[] | select(
                   ((.createdAt | fromdateiso8601) >= $since) and
+                  ((.createdAt | fromdateiso8601) < $until) and
                   ((.displayTitle // "") | test($mode; "i"))
                 )]')
 
               attempt_count=$(printf '%s' "$matching_runs" | jq 'length')
               success_count=$(printf '%s' "$matching_runs" | jq '[.[] | select(.conclusion == "success")] | length')
-              echo "Slot $slot_mode: attempts since slot=$attempt_count; successful attempts=$success_count"
+              failed_count=$(printf '%s' "$matching_runs" | jq '[.[] | select(.conclusion == "failure")] | length')
+              last_attempt_epoch=$(printf '%s' "$matching_runs" | jq '[.[].createdAt | fromdateiso8601] | if length > 0 then max else 0 end')
+              echo "Slot $day $slot_mode: attempts=$attempt_count; success=$success_count; failures=$failed_count"
 
-              # Any matching attempt after the slot began prevents duplicate
-              # dispatches. Failed attempts are handled by workflow_run above.
+              if [ "$success_count" -gt 0 ]; then
+                continue
+              fi
+
               if [ "$attempt_count" -eq 0 ]; then
                 mode="$slot_mode"
-                echo "Selected oldest overdue slot for recovery: $mode"
-                break
+                echo "No attempt found for overdue slot $day $slot_mode."
+                break 2
+              fi
+
+              if [ "$failed_count" -gt 0 ] && [ "$attempt_count" -lt "$max_attempts_per_slot" ] && [ "$last_attempt_epoch" -gt 0 ]; then
+                retry_age=$((now - last_attempt_epoch))
+                if [ "$retry_age" -ge "$cooldown_seconds" ]; then
+                  mode="$slot_mode"
+                  echo "One controlled recovery is allowed for $day $slot_mode after cooldown."
+                  break 2
+                fi
+                echo "Failed slot is waiting for cooldown ($((cooldown_seconds - retry_age)) seconds remain)."
               fi
             done
-          fi
+          done
 
-          if [ -z "$mode" ]; then
+          if [ -z "${mode:-}" ]; then
             echo "No overdue slot needs recovery."
             exit 0
           fi
 
-          echo "Dispatching one recovery run: $mode"
+          echo "Dispatching one controlled recovery run: $mode"
           gh workflow run publish_video.yml \
             --repo "$REPOSITORY" \
             --ref main \
