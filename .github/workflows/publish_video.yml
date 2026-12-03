@@ -85,7 +85,7 @@ jobs:
           echo "Using a manually supplied topic; the topic queue will not be consumed."
 
       - name: Pick next topic
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.manual_topic == '' }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.manual_topic == '') && inputs.dry_run != true }}
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
         run: python pick_topic.py
