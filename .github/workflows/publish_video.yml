@@ -274,5 +274,5 @@ jobs:
         run: python scripts/upload_youtube.py
 
       - name: Confirm topic reservation
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.manual_topic == '' }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.manual_topic == '') && inputs.dry_run != true }}
         run: echo "The selected topic was already removed from the queue and committed before video production."
