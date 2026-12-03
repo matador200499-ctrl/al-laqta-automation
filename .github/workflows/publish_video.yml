@@ -1,6 +1,6 @@
 name: Publish Video (Automated)
 
-run-name: "Publish ${{ inputs.publish_mode || (github.event.schedule == '30 8 * * *' && 'info_full') || (github.event.schedule == '30 14 * * *' && 'short') || (github.event.schedule == '30 19 * * *' && 'main') || 'invalid_schedule' }}"
+run-name: "${{ inputs.recovery == true && 'Recovery' || 'Publish' }} ${{ inputs.publish_mode || (github.event.schedule == '30 8 * * *' && 'info_full') || (github.event.schedule == '30 14 * * *' && 'short') || (github.event.schedule == '30 19 * * *' && 'main') || 'invalid_schedule' }}"
 
 on:
   schedule:
@@ -28,6 +28,11 @@ on:
         required: false
         type: boolean
         default: false
+      recovery:
+        description: "تشغيل استعادة تلقائي لموعد فائت (يُستخدم بواسطة Watchdog)"
+        required: false
+        type: boolean
+        default: false
 
 # يمنع تشغيل نسختين من النشر في نفس الوقت.
 concurrency:
@@ -36,6 +41,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   publish:
@@ -51,6 +57,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      - name: Protect scheduled slots from manual runs
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.recovery != true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          runs=$(gh run list --repo "$REPOSITORY" --workflow publish_video.yml --limit 50 --json event,status,databaseId,displayTitle)
+          active_schedules=$(printf '%s' "$runs" | jq '[.[] | select(.event == "schedule" and (.status == "queued" or .status == "in_progress"))] | length')
+          if [ "$active_schedules" -gt 0 ]; then
+            echo "A scheduled publisher is queued or running. Refusing this manual run so it cannot compete with the schedule."
+            exit 1
+          fi
+          echo "No scheduled publisher is queued or running; manual run may proceed."
 
       - name: Install deps
         run: |
@@ -91,7 +112,7 @@ jobs:
         run: python pick_topic.py
 
       - name: Persist topic reservation before video production
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.manual_topic == '' }}
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.manual_topic == '') && inputs.dry_run != true }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
