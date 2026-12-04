@@ -131,5 +131,5 @@ jobs:
             --repo "$REPOSITORY" \
             --ref main \
             -f publish_mode="$mode" \
-            -f dry_run=false \\
+            -f dry_run=false \
             -f recovery=true
