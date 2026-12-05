@@ -59,16 +59,9 @@ jobs:
           cooldown_seconds=3600
           max_attempts_per_slot=2
 
-          latest_publisher_epoch=$(printf '%s' "$runs_json" | jq '[.[].createdAt | fromdateiso8601] | if length > 0 then max else 0 end')
-          if [ "$latest_publisher_epoch" -gt 0 ]; then
-            age_seconds=$((now - latest_publisher_epoch))
-            if [ "$age_seconds" -lt "$cooldown_seconds" ]; then
-              remaining=$((cooldown_seconds - age_seconds))
-              echo "Global publish cooldown active; wait another $remaining seconds before recovery."
-              exit 0
-            fi
-          fi
-
+          # Do not apply a global cooldown based on the most recent publisher run.
+          # Each missed/failed slot is evaluated independently below; a successful
+          # upload for another slot must never block its recovery.
           # Search yesterday and today in chronological order. A slot's
           # matching window ends immediately before the same slot tomorrow,
           # so tomorrow's run cannot hide yesterday's missed slot.
