@@ -93,7 +93,7 @@ jobs:
                   ((.createdAt | fromdateiso8601) >= $since) and
                   ((.createdAt | fromdateiso8601) < $until) and
                   ((.displayTitle // "") | test($mode; "i"))
-                  and (.event == "schedule" or ((.displayTitle // "") | test("^Recovery"; "i")) )
+                  and (.event == "schedule" or ((.displayTitle // "") | test("^Recovery"; "i")) or (.event == "workflow_dispatch" and (((.displayTitle // "") | test("dry run"; "i")) | not)) )
                 )]')
 
               attempt_count=$(printf '%s' "$matching_runs" | jq 'length')
