@@ -1,6 +1,6 @@
 name: Publish Video (Automated)
 
-run-name: "${{ inputs.recovery == true && 'Recovery' || 'Publish' }} ${{ inputs.publish_mode || (github.event.schedule == '30 8 * * *' && 'info_full') || (github.event.schedule == '30 14 * * *' && 'short') || (github.event.schedule == '30 19 * * *' && 'main') || 'invalid_schedule' }}"
+run-name: "${{ inputs.recovery == true && 'Recovery' || 'Publish' }} ${{ inputs.publish_mode || (github.event.schedule == '30 8 * * *' && 'info_full') || (github.event.schedule == '30 14 * * *' && 'short') || (github.event.schedule == '30 19 * * *' && 'main') || 'invalid_schedule' }}${{ inputs.dry_run == true && ' (dry run)' || '' }}"
 
 on:
   schedule:
