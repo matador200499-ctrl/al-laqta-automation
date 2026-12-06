@@ -62,6 +62,15 @@ jobs:
             echo "Publisher failed (title=$FAILED_TITLE, event=$FAILED_EVENT). Recovery is deferred to the scheduled scan and cooldown."
           fi
 
+          # A successful publisher completion can race the Actions run-list API:
+          # the workflow_run event may arrive before the completed run is visible
+          # to gh run list. Do not dispatch a duplicate recovery from that event.
+          # The next five-minute scheduled watchdog scan will evaluate other slots.
+          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$PUBLISH_CONCLUSION" = "success" ]; then
+            echo "Publisher just completed successfully; skipping this event-triggered scan to avoid stale-list duplicate recovery."
+            exit 0
+          fi
+
           now=$(date -u +%s)
           today=$(date -u +%Y-%m-%d)
           yesterday=$(date -u -d 'yesterday' +%Y-%m-%d)
