@@ -4,7 +4,11 @@ on:
   # GitHub Actions schedules are UTC. Check every five minutes, offset from busy hour boundaries.
   # GitHub may delay or drop scheduled events; the offset avoids minute 0 and spreads load.
   schedule:
+    # Two staggered schedules provide redundancy if GitHub delays/drops one event.
+    - cron: "1-56/5 * * * *"
     - cron: "3-58/5 * * * *"
+  push:
+    branches: [main]
   workflow_dispatch:
   workflow_run:
     workflows: ["Publish Video (Automated)"]
@@ -13,6 +17,11 @@ on:
 permissions:
   actions: write
   contents: read
+
+# Serialize overlapping schedule/push/workflow_run scans to prevent duplicate recovery dispatches.
+concurrency:
+  group: publish-watchdog
+  cancel-in-progress: false
 
 jobs:
   check-publish-slots:
