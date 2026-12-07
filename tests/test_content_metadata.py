@@ -104,7 +104,8 @@ class TopicRotationTests(unittest.TestCase):
                 topic_module.USED_FILE = old_used_path
                 topic_module.generate_topics_with_groq = old_generator
 
-            self.assertIn("لماذا نرى قوس قزح بعد المطر؟", queue)
+            self.assertTrue(all(topic in topic_module.FALLBACK_TOPICS for topic in queue))
+            self.assertTrue(any("الهاتف" in topic or "التطبيق" in topic or "الإنترنت" in topic or "حساب" in topic for topic in queue))
             self.assertTrue(set(queue).isdisjoint(set(used_history)))
             self.assertTrue(queue, "Unused informational fallback topics should remain")
             self.assertTrue(all(not topic_module.is_story_topic(x) for x in queue))
