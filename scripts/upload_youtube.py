@@ -141,7 +141,22 @@ def main():
         content = json.load(f)
 
     youtube = get_authenticated_service()
-    base_title = str(content.get("title", "فيديو جديد - اللقطة")).strip()
+    base_title = str(content.get("title", "")).strip()
+    topic_title = os.environ.get("VIDEO_TOPIC", "").strip()
+    generic_titles = {
+        "",
+        "فيديو جديد - اللقطة",
+        "حلقة جديدة من اللقطة",
+        "حلقة جديدة من اللقطة | Short",
+    }
+    # Never publish a generic placeholder when the generated metadata title
+    # is missing or fell back; the reserved topic is the safest relevant title.
+    if base_title in generic_titles or base_title.startswith("حلقة جديدة من اللقطة"):
+        if topic_title:
+            print(f"Replacing generic YouTube title with reserved topic: {topic_title}")
+            base_title = topic_title
+        else:
+            raise RuntimeError("Generic YouTube title detected and VIDEO_TOPIC is unavailable")
     suffix = os.environ.get("YOUTUBE_TITLE_SUFFIX", "")
     if os.environ.get("CAPTION_REPAIR_RUN") == "1":
         suffix = " - النسخة النهائية" + suffix
