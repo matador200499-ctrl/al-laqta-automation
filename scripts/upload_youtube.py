@@ -128,6 +128,25 @@ def verify_channel_rss(video_id, timeout_seconds=2700, poll_seconds=30):
     raise RuntimeError(f"Channel publication is not confirmed by RSS; refusing success. Last result: {last_error}")
 
 
+def build_video_title(content, topic_title, suffix="", caption_repair=False):
+    """Use the reserved topic instead of publishing a generic placeholder title."""
+    base_title = str(content.get("title", "")).strip()
+    generic_titles = {
+        "",
+        "فيديو جديد - اللقطة",
+        "حلقة جديدة من اللقطة",
+        "حلقة جديدة من اللقطة | Short",
+    }
+    if base_title in generic_titles or base_title.startswith("حلقة جديدة من اللقطة"):
+        if topic_title:
+            base_title = str(topic_title).strip()
+        else:
+            raise RuntimeError("Generic YouTube title detected and VIDEO_TOPIC is unavailable")
+    if caption_repair:
+        suffix = " - النسخة النهائية" + suffix
+    return base_title[:max(1, 100 - len(suffix))].rstrip() + suffix
+
+
 def main():
     video_path = os.environ.get("VIDEO_PATH")
     privacy_status = os.environ.get("PRIVACY_STATUS", "public")
@@ -141,26 +160,13 @@ def main():
         content = json.load(f)
 
     youtube = get_authenticated_service()
-    base_title = str(content.get("title", "")).strip()
-    topic_title = os.environ.get("VIDEO_TOPIC", "").strip()
-    generic_titles = {
-        "",
-        "فيديو جديد - اللقطة",
-        "حلقة جديدة من اللقطة",
-        "حلقة جديدة من اللقطة | Short",
-    }
-    # Never publish a generic placeholder when the generated metadata title
-    # is missing or fell back; the reserved topic is the safest relevant title.
-    if base_title in generic_titles or base_title.startswith("حلقة جديدة من اللقطة"):
-        if topic_title:
-            print(f"Replacing generic YouTube title with reserved topic: {topic_title}")
-            base_title = topic_title
-        else:
-            raise RuntimeError("Generic YouTube title detected and VIDEO_TOPIC is unavailable")
     suffix = os.environ.get("YOUTUBE_TITLE_SUFFIX", "")
-    if os.environ.get("CAPTION_REPAIR_RUN") == "1":
-        suffix = " - النسخة النهائية" + suffix
-    video_title = base_title[:max(1, 100 - len(suffix))].rstrip() + suffix
+    video_title = build_video_title(
+        content,
+        os.environ.get("VIDEO_TOPIC", ""),
+        suffix=suffix,
+        caption_repair=os.environ.get("CAPTION_REPAIR_RUN") == "1",
+    )
 
     body = {
         "snippet": {
