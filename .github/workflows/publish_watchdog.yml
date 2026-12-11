@@ -92,7 +92,7 @@ jobs:
               # GitHub may deliver a scheduled event well before its cron minute.
               # Match a successful run for this mode anywhere on the same UTC day,
               # rather than ignoring an early run and dispatching a duplicate recovery.
-              day_start_epoch=$(date -u -d "$day 00:00:00" +%s)
+              day_start_epoch=$slot_epoch
               slot_end_epoch=$((day_start_epoch + 86400))
               due_epoch=$((slot_epoch + grace_seconds))
 
@@ -101,7 +101,7 @@ jobs:
                 continue
               fi
 
-              matching_runs=$(printf '%s' "$runs_json" | jq --arg mode "$slot_mode" --argjson since "$day_start_epoch" --argjson until "$slot_end_epoch" '
+              matching_runs=$(printf '%s' "$runs_json" | jq --arg mode "$slot_mode" --argjson since "$slot_epoch" --argjson until "$slot_end_epoch" '
                 [.[] | select(
                   ((.createdAt | fromdateiso8601) >= $since) and
                   ((.createdAt | fromdateiso8601) < $until) and
