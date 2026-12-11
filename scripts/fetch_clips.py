@@ -39,7 +39,7 @@ def topic_visual_anchor(topic: str) -> str:
         return "digital privacy data collection smart devices computer screen"
     if any(term in normalized for term in ("كلمة المرور", "كلمات المرور", "مفاتيح المرور", "الحساب", "اختراق", "سرقة رقم")):
         return "cybersecurity account protection smartphone authentication password"
-    if any(term in normalized for term in ("الهاتف", "الموبايل", "الموبايل", "الموبايل", "الموبايل", "موبايل", "الموبايل", "الموبايل")):
+    if any(term in normalized for term in ("الهاتف", "الموبايل", "موبايل", "الجوال")):
         return "smartphone mobile phone apps digital technology"
     if any(term in normalized for term in ("الذكاء الاصطناعي", "ذكاء اصطناعي", "روبوت", "شات جي بي تي")):
         return "artificial intelligence computer technology digital interface"
