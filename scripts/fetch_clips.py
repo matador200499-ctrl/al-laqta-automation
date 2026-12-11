@@ -31,8 +31,20 @@ IRRELEVANT_VISUAL_TERMS = {
 
 
 def topic_visual_anchor(topic: str) -> str:
-    """Return a narrow English anchor so stock search cannot drift off-topic."""
+    """Return a topic-specific English anchor for stock footage searches."""
     normalized = str(topic or "").lower()
+    if any(term in normalized for term in ("التلفزيون", "تلفزيون", "الشاشة الذكية", "التلفاز")):
+        return "smart television smart TV streaming screen living room remote control"
+    if any(term in normalized for term in ("خصوصية", "بيانات المشاهدة", "جمع بيانات", "تجسس")):
+        return "digital privacy data collection smart devices computer screen"
+    if any(term in normalized for term in ("كلمة المرور", "كلمات المرور", "مفاتيح المرور", "الحساب", "اختراق", "سرقة رقم")):
+        return "cybersecurity account protection smartphone authentication password"
+    if any(term in normalized for term in ("الهاتف", "الموبايل", "الموبايل", "الموبايل", "الموبايل", "موبايل", "الموبايل", "الموبايل")):
+        return "smartphone mobile phone apps digital technology"
+    if any(term in normalized for term in ("الذكاء الاصطناعي", "ذكاء اصطناعي", "روبوت", "شات جي بي تي")):
+        return "artificial intelligence computer technology digital interface"
+    if any(term in normalized for term in ("الإنترنت", "الانترنت", "الواي فاي", "الراوتر", "dns")):
+        return "internet network router wifi computer technology"
     if any(term in normalized for term in ("نملة", "النمل", "النحلة", "النحل")):
         return "ants insects colony"
     if any(term in normalized for term in ("بطارية", "الكهرباء", "المغناطيس")):
@@ -43,7 +55,7 @@ def topic_visual_anchor(topic: str) -> str:
         return "weather nature science"
     if any(term in normalized for term in ("النبات", "الأشجار", "الزهور")):
         return "plants nature science"
-    return "documentary science nature"
+    return "digital technology devices screens computers cybersecurity"
 
 def is_story(script: dict) -> bool:
     return script.get("content_type") == "story" or str(script.get("topic", "")).strip().startswith("سلسلة:")
@@ -138,7 +150,10 @@ def main():
             print(f"بحث Pexels للمشهد {i + 1}: {query}")
             url = search_clip(query)
             if not url:
-                url = search_clip("documentary science technology") or search_clip("nature science")
+                # Keep fallback footage within the approved digital/technology direction.
+                url = search_clip(topic_visual_anchor(script.get("topic", ""))) or search_clip(
+                    "digital technology devices screens cybersecurity"
+                )
             if not url:
                 print(f"خطأ: تعذر إيجاد مقطع للمشهد {i + 1}", file=sys.stderr)
                 sys.exit(1)
