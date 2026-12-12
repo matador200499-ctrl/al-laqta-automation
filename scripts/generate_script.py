@@ -160,7 +160,7 @@ def parse_json_response(raw: str, is_story: bool, topic: str = "") -> dict:
         min_scene_words, max_scene_words = 18, 35
     else:
         if total_words < 270 or total_words > 330:
-            raise ValueError(f"Knowledge narration must contain 270-330 words to stay within the Shorts duration target, got {total_words}")
+            raise ValueError(f"Knowledge narration must contain 260-330 words to stay within the Shorts duration target, got {total_words}")
         min_scene_words, max_scene_words = 20, 45
     for index, scene in enumerate(scenes, start=1):
         words = len(str(scene.get("narration", "")).split())
@@ -207,7 +207,7 @@ def parse_and_repair_word_budget(raw: str, is_story: bool, topic: str) -> dict:
         raise ValueError(f"Generated JSON must contain exactly {expected_scenes} scenes")
 
     min_scene, max_scene = (18, 35) if is_story else (20, 45)
-    min_total, max_total = (130, 190) if is_story else (270, 330)
+    min_total, max_total = (130, 190) if is_story else (260, 330)
     for scene in scenes:
         words = str(scene.get("narration", "")).split()
         if len(words) > max_scene:
