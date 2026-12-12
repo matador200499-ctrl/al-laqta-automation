@@ -37,6 +37,8 @@ jobs:
           PUBLISH_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           FAILED_TITLE: ${{ github.event.workflow_run.display_title }}
           FAILED_EVENT: ${{ github.event.workflow_run.event }}
+          PUBLISH_RUN_ID: ${{ github.event.workflow_run.id }}
+          PUBLISH_CREATED_AT: ${{ github.event.workflow_run.created_at }}
         run: |
           set -euo pipefail
 
@@ -49,7 +51,20 @@ jobs:
             --repo "$REPOSITORY" \
             --workflow publish_video.yml \
             --limit 100 \
-            --json displayTitle,createdAt,status,conclusion,event)
+            --json databaseId,displayTitle,createdAt,status,conclusion,event)
+
+          # workflow_run carries the authoritative completed publisher record.
+          # Merge it into the list so this event can safely evaluate overdue slots
+          # even when the Actions run-list API has not indexed the completion yet.
+          if [ "$EVENT_NAME" = "workflow_run" ] && [ -n "${PUBLISH_RUN_ID:-}" ]; then
+            runs_json=$(printf '%s' "$runs_json" | jq \
+              --argjson run_id "$PUBLISH_RUN_ID" \
+              --arg title "$FAILED_TITLE" \
+              --arg created "$PUBLISH_CREATED_AT" \
+              --arg conclusion "$PUBLISH_CONCLUSION" \
+              --arg event "$FAILED_EVENT" \
+              'map(select(.databaseId != $run_id)) + [{databaseId:$run_id,displayTitle:$title,createdAt:$created,status:"completed",conclusion:$conclusion,event:$event}]')
+          fi
 
           active_runs=$(printf '%s' "$runs_json" | jq '[.[] | select(.status == "queued" or .status == "in_progress")] | length')
           echo "Active publisher runs: $active_runs"
@@ -60,15 +75,6 @@ jobs:
 
           if [ "$EVENT_NAME" = "workflow_run" ] && [ "$PUBLISH_CONCLUSION" = "failure" ]; then
             echo "Publisher failed (title=$FAILED_TITLE, event=$FAILED_EVENT). Recovery is deferred to the scheduled scan and cooldown."
-          fi
-
-          # A successful publisher completion can race the Actions run-list API:
-          # the workflow_run event may arrive before the completed run is visible
-          # to gh run list. Do not dispatch a duplicate recovery from that event.
-          # The next five-minute scheduled watchdog scan will evaluate other slots.
-          if [ "$EVENT_NAME" = "workflow_run" ] && [ "$PUBLISH_CONCLUSION" = "success" ]; then
-            echo "Publisher just completed successfully; skipping this event-triggered scan to avoid stale-list duplicate recovery."
-            exit 0
           fi
 
           now=$(date -u +%s)
