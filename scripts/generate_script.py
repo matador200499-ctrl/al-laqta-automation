@@ -363,6 +363,13 @@ def generate_with_retry(client: Groq, prompt: str, is_story: bool, topic: str) -
         except Exception as error:
             last_error = error
             print(f"Repair attempt {attempt + 1} failed: {error}")
+            # Groq TPM limits are temporary. The previous immediate retry
+            # repeated the same 429 before the quota window could reset.
+            error_text = str(error).lower()
+            if attempt == 0 and ("429" in error_text or "rate_limit_exceeded" in error_text):
+                import time
+                print("Groq rate limit detected; waiting 35 seconds before the final repair attempt...")
+                time.sleep(35)
     raise RuntimeError(f"Groq could not produce valid script JSON after retries: {last_error}")
 
 
