@@ -98,7 +98,8 @@ jobs:
               # GitHub may deliver a scheduled event well before its cron minute.
               # Match a successful run for this mode anywhere on the same UTC day,
               # rather than ignoring an early run and dispatching a duplicate recovery.
-              day_start_epoch=$slot_epoch
+              # Scheduled events can be delivered before their cron minute. Count any matching scheduled run on the same UTC calendar day, not only runs created after the slot minute.
+              day_start_epoch=$(date -u -d "$day 00:00:00" +%s)
               slot_end_epoch=$((day_start_epoch + 86400))
               due_epoch=$((slot_epoch + grace_seconds))
 
