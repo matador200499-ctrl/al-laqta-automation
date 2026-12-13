@@ -95,10 +95,10 @@ jobs:
               slot_time=${slot%% *}
               slot_mode=${slot##* }
               slot_epoch=$(date -u -d "$day $slot_time:00" +%s)
-              # GitHub may deliver a scheduled event well before its cron minute.
-              # Match a successful run for this mode anywhere on the same UTC day,
-              # rather than ignoring an early run and dispatching a duplicate recovery.
-              # Scheduled events can be delivered before their cron minute. Count any matching scheduled run on the same UTC calendar day, not only runs created after the slot minute.
+              # GitHub may deliver a scheduled event before its cron minute.
+              # The publisher now rejects early schedule deliveries; they must not
+              # satisfy this slot or suppress its later recovery. Count attempts only
+              # from the intended UTC slot minute through the end of that UTC day.
               day_start_epoch=$(date -u -d "$day 00:00:00" +%s)
               slot_end_epoch=$((day_start_epoch + 86400))
               due_epoch=$((slot_epoch + grace_seconds))
@@ -108,7 +108,7 @@ jobs:
                 continue
               fi
 
-              matching_runs=$(printf '%s' "$runs_json" | jq --arg mode "$slot_mode" --argjson since "$day_start_epoch" --argjson until "$slot_end_epoch" '
+              matching_runs=$(printf '%s' "$runs_json" | jq --arg mode "$slot_mode" --argjson since "$slot_epoch" --argjson until "$slot_end_epoch" '
                 [.[] | select(
                   ((.createdAt | fromdateiso8601) >= $since) and
                   ((.createdAt | fromdateiso8601) < $until) and
