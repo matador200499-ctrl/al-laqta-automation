@@ -97,6 +97,23 @@ jobs:
             *) echo "Invalid publishing mode or unrecognized cron expression: $PUBLISH_MODE (cron=${{ github.event.schedule }})" >&2; exit 1 ;;
           esac
 
+          # GitHub can occasionally deliver a schedule event far ahead of its cron minute.
+          # Never consume a topic or publish before the configured UTC slot actually arrives.
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            case "${{ github.event.schedule }}" in
+              "30 8 * * *") expected_slot="08:30" ;;
+              "30 14 * * *") expected_slot="14:30" ;;
+              "30 19 * * *") expected_slot="19:30" ;;
+              *) echo "Unknown scheduled expression; refusing publication." >&2; exit 1 ;;
+            esac
+            expected_epoch=$(date -u -d "$(date -u +%Y-%m-%d) $expected_slot:00" +%s)
+            now_epoch=$(date -u +%s)
+            if [ "$now_epoch" -lt "$expected_epoch" ]; then
+              echo "Scheduled event arrived early. Expected $expected_slot UTC; refusing early publication so Watchdog can recover after the slot grace period."
+              exit 1
+            fi
+          fi
+
       - name: Prepare a manually supplied topic
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.manual_topic != '' }}
         env:
