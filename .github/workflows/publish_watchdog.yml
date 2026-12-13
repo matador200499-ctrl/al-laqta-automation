@@ -108,7 +108,7 @@ jobs:
                 continue
               fi
 
-              matching_runs=$(printf '%s' "$runs_json" | jq --arg mode "$slot_mode" --argjson since "$slot_epoch" --argjson until "$slot_end_epoch" '
+              matching_runs=$(printf '%s' "$runs_json" | jq --arg mode "$slot_mode" --argjson since "$day_start_epoch" --argjson until "$slot_end_epoch" '
                 [.[] | select(
                   ((.createdAt | fromdateiso8601) >= $since) and
                   ((.createdAt | fromdateiso8601) < $until) and
