@@ -111,7 +111,14 @@ jobs:
               matching_runs=$(printf '%s' "$runs_json" | jq --arg mode "$slot_mode" --argjson since "$slot_epoch" --argjson until "$slot_end_epoch" '
                 [.[] | select(
                   ((.createdAt | fromdateiso8601) >= $since) and
-                  ((.createdAt | fromdateiso8601) < $until) and
+                  (
+                    ((.createdAt | fromdateiso8601) < $until) or
+                    (
+                      ((.displayTitle // "") | test("^Recovery"; "i")) and
+                      ((.createdAt | fromdateiso8601) >= $until) and
+                      ((.createdAt | fromdateiso8601) < ($until + 86400))
+                    )
+                  ) and
                   ((.displayTitle // "") | test($mode; "i"))
                   and (.event == "schedule" or ((.displayTitle // "") | test("^Recovery"; "i")) or (.event == "workflow_dispatch" and (((.displayTitle // "") | test("dry run"; "i")) | not)) )
                 )]')
