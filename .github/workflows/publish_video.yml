@@ -114,6 +114,17 @@ jobs:
             fi
           fi
 
+      - name: Refresh topic queue from latest main before selection
+        if: ${{ (github.event_name != 'workflow_dispatch' || inputs.manual_topic == '') && inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          # Scheduled runs can wait in GitHub's queue and start from an old event SHA.
+          # Refresh the queue before selecting so a delayed run cannot reuse a topic
+          # that a newer publisher has already reserved on main.
+          git fetch origin main
+          git reset --hard origin/main
+          echo "Topic queue refreshed from latest main: $(git rev-parse --short HEAD)"
+
       - name: Prepare a manually supplied topic
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.manual_topic != '' }}
         env:
