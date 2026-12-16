@@ -108,9 +108,14 @@ jobs:
             esac
             expected_epoch=$(date -u -d "$(date -u +%Y-%m-%d) $expected_slot:00" +%s)
             now_epoch=$(date -u +%s)
+            grace_seconds=2700
             if [ "$now_epoch" -lt "$expected_epoch" ]; then
-              echo "Scheduled event arrived early. Expected $expected_slot UTC; ignoring this premature event; Watchdog will recover the slot after its grace period."
-              exit 0
+              echo "Scheduled event arrived early. Expected $expected_slot UTC; refusing this run so no topic is consumed and no video is uploaded."
+              exit 1
+            fi
+            if [ "$now_epoch" -gt "$((expected_epoch + grace_seconds))" ]; then
+              echo "Scheduled event is stale. Expected $expected_slot UTC with a 2700s grace window; refusing this run so the Watchdog can recover the correct slot."
+              exit 1
             fi
           fi
 
