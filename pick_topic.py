@@ -54,6 +54,12 @@ def topics_are_similar(a: str, b: str) -> bool:
         return False
     if na == nb:
         return True
+    # Treat Arabic/English spellings of the same Passkeys subject as duplicates.
+    passkey_markers = ("passkeys", "مفاتيح المرور")
+    if any(marker in na for marker in passkey_markers) and any(
+        marker in nb for marker in passkey_markers
+    ):
+        return True
     ratio = SequenceMatcher(None, na, nb).ratio()
     ta, tb = set(na.split()), set(nb.split())
     overlap = len(ta & tb) / max(1, len(ta | tb))
