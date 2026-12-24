@@ -159,8 +159,8 @@ def parse_json_response(raw: str, is_story: bool, topic: str = "") -> dict:
             raise ValueError(f"Story narration must contain 130-190 words, got {total_words}")
         min_scene_words, max_scene_words = 18, 35
     else:
-        if total_words < 270 or total_words > 330:
-            raise ValueError(f"Knowledge narration must contain 260-330 words to stay within the Shorts duration target, got {total_words}")
+        if total_words < 240 or total_words > 330:
+            raise ValueError(f"Knowledge narration must contain 240-330 words to stay within the Shorts duration target, got {total_words}")
         min_scene_words, max_scene_words = 20, 45
     for index, scene in enumerate(scenes, start=1):
         words = len(str(scene.get("narration", "")).split())
@@ -207,7 +207,7 @@ def parse_and_repair_word_budget(raw: str, is_story: bool, topic: str) -> dict:
         raise ValueError(f"Generated JSON must contain exactly {expected_scenes} scenes")
 
     min_scene, max_scene = (18, 35) if is_story else (20, 45)
-    min_total, max_total = (130, 190) if is_story else (260, 330)
+    min_total, max_total = (130, 190) if is_story else (240, 330)
     for scene in scenes:
         words = str(scene.get("narration", "")).split()
         if len(words) > max_scene:
@@ -277,7 +277,7 @@ narration, onscreen_text, keywords
 1) أول جملة في أول مشهد هي الخطاف: من 6 إلى 12 كلمة فقط، سؤال مباشر أو حقيقة مفاجئة مرتبطة بالموضوع، وتظهر الفكرة الأساسية خلال أول ثانيتين. ممنوع المقدمات والتحية وعبارات "هل تعلم".
     2) بعد الخطاف مباشرة، أعطِ وعدًا واضحًا بما سيفهمه المشاهد، ثم ابدأ الإجابة فورًا؛ لا تؤخر المعلومة.
     3) اشرح الموضوع بطريقة بسيطة ومشوقة بالعامية المصرية، مع مثال واقعي قريب من حياة الناس.
-    4) بالضبط 9 مشاهد، وإجمالي narration من 270 إلى 330 كلمة. كل مشهد يضيف معلومة جديدة أو خطوة عملية، ولا يعيد ما قيل.
+    4) بالضبط 9 مشاهد، وإجمالي narration من 240 إلى 330 كلمة. كل مشهد يضيف معلومة جديدة أو خطوة عملية، ولا يعيد ما قيل.
     5) ابنِ الإيقاع: خطاف، تفسير سريع، مثال، معلومة غير متوقعة، خطوات أو تحذير عملي، ثم خلاصة قوية وسؤال محدد للتعليقات. لا تستخدم حشوًا لزيادة المدة.
     6) اجعل أول 3 ثوانٍ مفهومة حتى لو شاهد المستخدم بدون صوت: onscreen_text الأول من 4 إلى 8 كلمات، مأخوذ حرفيًا من الخطاف أو الجملة الأولى.
     7) narration عربي مصري فقط؛ ممنوع كتابة أي جملة بالإنجليزية.
@@ -313,7 +313,7 @@ def repair_json(client: Groq, raw: str, is_story: bool, topic: str) -> dict:
         if is_story
         else
         "يجب أن يحتوي scenes على 9 مشاهد بالضبط.\n"
-        "إجمالي narration من 270 إلى 330 كلمة ليبقى الفيديو ضمن مدة Shorts.\n"
+        "إجمالي narration من 240 إلى 330 كلمة ليبقى الفيديو ضمن مدة Shorts.\n"
         "كل مشهد من 20 إلى 45 كلمة، ويجب أن يضيف معلومة أو يطوّر الشرح بدون تكرار."
     )
     repair_prompt = (
