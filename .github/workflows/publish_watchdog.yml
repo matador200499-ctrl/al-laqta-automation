@@ -120,7 +120,7 @@ jobs:
                     )
                   ) and
                   ((.displayTitle // "") | test($mode; "i"))
-                  and (.event == "schedule" or ((.displayTitle // "") | test("^Recovery"; "i")))
+                  and (.event == "schedule" or .event == "workflow_dispatch")
                 )]')
 
               attempt_count=$(printf '%s' "$matching_runs" | jq 'length')
