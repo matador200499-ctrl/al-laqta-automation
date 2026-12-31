@@ -110,8 +110,8 @@ jobs:
             now_epoch=$(date -u +%s)
             grace_seconds=2700
             if [ "$now_epoch" -lt "$expected_epoch" ]; then
-              echo "Scheduled event arrived early. Expected $expected_slot UTC; refusing this run so no topic is consumed and no video is uploaded."
-              exit 1
+              echo "Scheduled event arrived early. Expected $expected_slot UTC; treating this premature delivery as a harmless no-op so the Watchdog can recover the slot at the correct time."
+              exit 0
             fi
             if [ "$now_epoch" -gt "$((expected_epoch + grace_seconds))" ]; then
               echo "Scheduled event is stale. Expected $expected_slot UTC with a 2700s grace window; refusing this run so the Watchdog can recover the correct slot."
