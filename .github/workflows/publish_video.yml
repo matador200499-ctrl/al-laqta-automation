@@ -110,8 +110,10 @@ jobs:
             now_epoch=$(date -u +%s)
             grace_seconds=2700
             if [ "$now_epoch" -lt "$expected_epoch" ]; then
-              echo "Scheduled event arrived early. Expected $expected_slot UTC; treating this premature delivery as a harmless no-op so the Watchdog can recover the slot at the correct time."
-              exit 0
+              echo "::notice::Scheduled event arrived before its configured UTC slot ($expected_slot). Refusing this run before topic selection or upload; the Watchdog will evaluate the slot after its grace window."
+              # A successful step exit would allow later production/upload steps to continue.
+              # Fail the job deliberately so GitHub skips every downstream step.
+              exit 78
             fi
             if [ "$now_epoch" -gt "$((expected_epoch + grace_seconds))" ]; then
               echo "Scheduled event is stale. Expected $expected_slot UTC with a 2700s grace window; refusing this run so the Watchdog can recover the correct slot."
